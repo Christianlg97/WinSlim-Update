@@ -103,6 +103,7 @@
     <Compile Include="Common\SegmentedHttpDownload.cs" />
     <Compile Include="Common\UiFonts.cs" />
     <Compile Include="Common\WindowsUpdateServiceRecovery.cs" />
+    <Compile Include="Common\NetFxElevationPolicy.cs" />
     <EmbeddedResource Include="res\fonts\Ubuntu-Regular.ttf"><LogicalName>wumgr.Fonts.Ubuntu-Regular.ttf</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="res\fonts\Ubuntu-Bold.ttf"><LogicalName>wumgr.Fonts.Ubuntu-Bold.ttf</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="res\fonts\Ubuntu-Italic.ttf"><LogicalName>wumgr.Fonts.Ubuntu-Italic.ttf</LogicalName></EmbeddedResource>

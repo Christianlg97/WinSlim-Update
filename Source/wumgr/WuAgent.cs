@@ -231,6 +231,27 @@ namespace wumgr
             LastInstallationErrorDetails = DescribeInstallationError(unchecked((uint)hResult));
         }
 
+        // Antes de instalar .NET Framework: recrea claves ClickOnce ausentes que hacen
+        // revertir a CBS con 0x800F0922. Nunca bloquea la instalacion.
+        private static void RestoreNetFrameworkServicingKeys(List<MsUpdate> Updates)
+        {
+            if (!Updates.Exists(update => NetFxElevationPolicy.IsNetFrameworkUpdate(update.Title)))
+                return;
+            try
+            {
+                List<string> restored = NetFxElevationPolicy.RestoreMissingKeys();
+                if (restored.Count == 0)
+                    return;
+                AppLog.Line("Se restauraron {0} claves de registro de .NET Framework (ClickOnce) necesarias para instalar la actualización:", restored.Count);
+                foreach (string key in restored)
+                    AppLog.Line("HKLM\\" + key);
+            }
+            catch (Exception error)
+            {
+                AppLog.Line("No se pudieron comprobar las claves de registro de .NET Framework: " + error.Message);
+            }
+        }
+
         private static string DescribeInstallationError(uint code)
         {
             switch (code)
@@ -711,6 +732,7 @@ namespace wumgr
             mCurOperation = AgentOperation.InstallingUpdates;
             OnProgress(-1, 0, 0, 0);
 
+            RestoreNetFrameworkServicingKeys(Updates);
             if (!mUpdateInstaller.Install(Updates, AllFiles))
             {
                 OnFinished(RetCodes.InstallFailed);
@@ -954,6 +976,8 @@ namespace wumgr
 
             mCurOperation = AgentOperation.InstallingUpdates;
             OnProgress(-1, 0, 0, 0);
+
+            RestoreNetFrameworkServicingKeys(Updates);
 
             mCallback = new UpdateCallback(this);
 

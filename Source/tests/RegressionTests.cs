@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using wumgr;
 
 // Compile the real download/install classes with minimal collaborators.
@@ -81,6 +82,40 @@ class RegressionTests
         finally { listener.Stop(); }
     }
 
+    // Uses a temporary HKCU branch as registry root; HKLM is never touched.
+    static void ElevationPolicyCase()
+    {
+        const string policy64 = @"SOFTWARE\Microsoft\Internet Explorer\Low Rights\ElevationPolicy\";
+        const string policy32 = @"SOFTWARE\Wow6432Node\Microsoft\Internet Explorer\Low Rights\ElevationPolicy\";
+        string name = @"Software\WinSlimRegression_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (RegistryKey root = Registry.CurrentUser.CreateSubKey(name))
+            {
+                string existing = policy32 + "{1F1E561D-AF17-4510-B996-351BBA0862A7}";
+                using (RegistryKey key = root.CreateSubKey(existing)) key.SetValue("Policy", 7, RegistryValueKind.DWord);
+                List<string> restored = NetFxElevationPolicy.RestoreMissingKeys(root, @"C:\Windows");
+                Assert(restored.Count == 4 && !restored.Contains(existing), "only missing ClickOnce keys are restored");
+                using (RegistryKey key = root.OpenSubKey(existing))
+                    Assert((int)key.GetValue("Policy") == 7 && key.GetValue("CLSID") == null, "existing ClickOnce key is left untouched");
+                using (RegistryKey key = root.OpenSubKey(policy64 + "{C8999AEC-AECE-4E27-9BCB-5358B13F9FF9}"))
+                    Assert((string)key.GetValue("AppPath") == @"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\" &&
+                        (string)key.GetValue("AppName") == "dfsvc.exe" && (int)key.GetValue("Policy") == 3, "64-bit dfsvc entry restored");
+                using (RegistryKey key = root.OpenSubKey(policy32 + "{C8999AEC-AECE-4E27-9BCB-5358B13F9FF9}"))
+                    Assert((string)key.GetValue("AppPath") == @"C:\Windows\Microsoft.NET\Framework\v4.0.30319\", "32-bit dfsvc entry uses Framework path");
+                using (RegistryKey key = root.OpenSubKey(policy32 + "{C8999AED-AECE-4E27-9BCB-5358B13F9FF9}"))
+                    Assert((string)key.GetValue("AppPath") == @"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\", "Wow6432Node AED entry uses Framework64 path");
+                using (RegistryKey key = root.OpenSubKey(policy64 + "{1F1E561D-AF17-4510-B996-351BBA0862A7}"))
+                    Assert((string)key.GetValue("CLSID") == "{20FD4E26-8E0F-4F73-A0E0-F27B8C57BE6F}" && (int)key.GetValue("Policy") == 3,
+                        "ClickOnce COM entry restored");
+                Assert(NetFxElevationPolicy.RestoreMissingKeys(root, @"C:\Windows").Count == 0, "restoring ClickOnce keys is idempotent");
+            }
+            Assert(NetFxElevationPolicy.IsNetFrameworkUpdate("2026-10 .NET Framework Actualizacion de seguridad (KB5127694)") &&
+                !NetFxElevationPolicy.IsNetFrameworkUpdate("2026-10 Actualizacion de seguridad de .NET 8.0"), ".NET Framework updates detected by title");
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(name, false); }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -118,6 +153,8 @@ class RegressionTests
             var start = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--flood");
             int code = (int)execute.Invoke(installer, new object[] { start, true });
             Assert(code == 7, "large stdout and stderr drain without blocking and preserve exit code");
+
+            ElevationPolicyCase();
 
             DownloadCase(directory, "Content-Length: 4\r\n", "data", true, "update.cab");
             DownloadCase(directory, "Content-Length: 4\r\nContent-Disposition: attachment; filename=\"other.cab\"; size=4\r\n", "next", true, "other.cab");
