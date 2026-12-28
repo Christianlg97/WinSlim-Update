@@ -12,7 +12,7 @@ $windowsBase = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\WPF\Win
 & $compiler /nologo /target:exe "/out:$binary" "/r:$windowsBase" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     (Join-Path $PSScriptRoot 'RegressionTests.cs') (Join-Path $source 'wumgr\Common\HttpTask.cs') (Join-Path $source 'wumgr\Common\SegmentedHttpDownload.cs') `
     (Join-Path $source 'wumgr\Common\MultiValueDictionary.cs') (Join-Path $source 'wumgr\UpdateDownloader.cs') (Join-Path $source 'wumgr\UpdateInstaller.cs') `
-    (Join-Path $source 'wumgr\Common\NetFxElevationPolicy.cs')
+    (Join-Path $source 'wumgr\Common\NetFxElevationPolicy.cs') (Join-Path $source 'wumgr\Common\RebootRetry.cs')
 if ($LASTEXITCODE -ne 0) { throw 'No se pudieron compilar las pruebas.' }
 $test = New-Object System.Diagnostics.Process
 try {

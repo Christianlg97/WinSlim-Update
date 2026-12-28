@@ -26,6 +26,7 @@ namespace wumgr
         public static string mVersion = "0.0";
         public static string mName = "WinSlim Update";
         private static string nTaskName = "WinSlimUpdateNoUAC";
+        private static string nRetryTaskName = "WinSlimUpdateAfterReboot";
         public static string appPath = "";
         public static string wrkPath = "";
         public static WuAgent Agent = null;
@@ -78,6 +79,8 @@ namespace wumgr
             if (client != null)
             {
                 AppLog.Line("La aplicación ya se está ejecutando.");
+                if (TestArg("-after-reboot")) // la instancia abierta ya se ocupa del reintento
+                    return;
                 client.Send("show");
                 string ret = client.Read(1000);
                 if(!ret.Equals("ok", StringComparison.CurrentCultureIgnoreCase))
@@ -430,6 +433,58 @@ namespace wumgr
                     AppLog.Line("Error al iniciar mediante la tarea autorizada: {0}", err.ToString());
             }
             return false;
+        }
+
+        static public string[] GetRebootRetry()
+        {
+            return IniReadValue("RebootRetry", "Updates").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        static public void ArmRebootRetry(List<string> updateIds)
+        {
+            if (updateIds.Count == 0)
+                return;
+            IniWriteValue("RebootRetry", "Updates", string.Join("|", GetRebootRetry().Union(updateIds)));
+            try
+            {
+                TaskScheduler.TaskScheduler service = new TaskScheduler.TaskScheduler();
+                service.Connect();
+
+                ITaskDefinition task = service.NewTask(0);
+                task.RegistrationInfo.Author = mName;
+                task.Settings.DisallowStartIfOnBatteries = false;
+                task.Settings.StopIfGoingOnBatteries = false;
+                task.Settings.DeleteExpiredTaskAfter = "PT0S";
+
+                ILogonTrigger trigger = (ILogonTrigger)task.Triggers.Create(_TASK_TRIGGER_TYPE2.TASK_TRIGGER_LOGON);
+                trigger.UserId = WindowsIdentity.GetCurrent().Name;
+                trigger.EndBoundary = DateTime.Now.AddDays(7).ToString("s");
+
+                // Sin RunLevel elevado: la carpeta de la aplicación puede admitir escritura de usuarios
+                // normales, así que la elevación debe concederla UAC al abrir el ejecutable.
+                IExecAction action = (IExecAction)task.Actions.Create(_TASK_ACTION_TYPE.TASK_ACTION_EXEC);
+                action.Path = Environment.SystemDirectory + @"\cmd.exe";
+                action.Arguments = "/c start \"\" \"" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\" -tray -after-reboot";
+
+                service.GetFolder(@"\").RegisterTaskDefinition(nRetryTaskName, task, (int)_TASK_CREATION.TASK_CREATE_OR_UPDATE,
+                    null, null, _TASK_LOGON_TYPE.TASK_LOGON_INTERACTIVE_TOKEN);
+            }
+            catch (Exception err)
+            {
+                AppLog.Line("No se pudo programar la comprobación tras el reinicio; se hará al abrir la aplicación: {0}", err.Message);
+            }
+        }
+
+        static public void DisarmRebootRetry()
+        {
+            IniWriteValue("RebootRetry", "Updates", null);
+            try
+            {
+                TaskScheduler.TaskScheduler service = new TaskScheduler.TaskScheduler();
+                service.Connect();
+                service.GetFolder(@"\").DeleteTask(nRetryTaskName, 0);
+            }
+            catch { } // no existe si caducó o no se pudo crear
         }
 
         private static void ShowHelp()

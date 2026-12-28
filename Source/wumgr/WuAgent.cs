@@ -14,6 +14,7 @@ using System.ServiceProcess;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Diagnostics;
+using Microsoft.Win32;
 
 namespace wumgr
 {
@@ -172,6 +173,18 @@ namespace wumgr
             return mCurOperation != AgentOperation.None;
         }
 
+        public bool IsRebootPending()
+        {
+            try
+            {
+                if (new WUApiLib.SystemInformation().RebootRequired)
+                    return true;
+            }
+            catch { }
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending"))
+                return key != null;
+        }
+
         public bool LoadServices(bool cleanUp = false)
         {
             try
@@ -262,6 +275,8 @@ namespace wumgr
                     return "El almacén de componentes de Windows está dañado.";
                 case 0x800F081F:
                     return "Windows no encuentra los archivos necesarios para reparar o instalar la actualización.";
+                case RebootRetry.ServicingStackRequired:
+                    return "Windows necesita reiniciarse para activar su pila de servicio. Reinicia y vuelve a instalar la actualización.";
                 case 0x800F0831:
                     return "Falta el manifiesto de un paquete necesario de Windows.";
                 case 0x80070002:
@@ -1297,7 +1312,11 @@ namespace wumgr
                 AppLog.Line("La operación con las actualizaciones se completó correctamente.");
 
             if (InstallationResults.RebootRequired)
+            {
                 AppLog.Line("Es necesario reiniciar para completar una o varias actualizaciones.");
+                if (mCurOperation == AgentOperation.InstallingUpdates)
+                    Program.ArmRebootRetry(RebootRetry.SelectToArm(Updates, mUpdateHistory));
+            }
 
             OnUpdatesChanged();
 

@@ -326,12 +326,86 @@ namespace wumgr
         private bool doUpdte = false;
         private DateTime LastBaloon = DateTime.MinValue;
 
+        private bool rebootPending = false; // solo lo borra un reinicio
+        private DateTime nextRebootCheck = DateTime.MinValue;
+        private bool retrySearchStarted = false;
+        private bool exitAfterRetrySearch = Program.TestArg("-after-reboot");
+
+        private void CheckRebootState()
+        {
+            if (agent.IsBusy() || DateTime.UtcNow < nextRebootCheck)
+                return;
+            nextRebootCheck = DateTime.UtcNow.AddSeconds(30);
+
+            if (!rebootPending && agent.IsRebootPending())
+            {
+                rebootPending = true;
+                UpdateState();
+            }
+            if (!retrySearchStarted && IsRebootRetryDue())
+                retrySearchStarted = doUpdte = true;
+        }
+
+        // Windows tarda en anotar en el historial el resultado de lo que termina al arrancar.
+        private bool IsRebootRetryDue()
+        {
+            return !rebootPending && unchecked((uint)Environment.TickCount) > 3 * 60 * 1000 && Program.GetRebootRetry().Length > 0;
+        }
+
+        private bool RetryAfterReboot()
+        {
+            agent.UpdateHistory();
+            List<MsUpdate> retries = RebootRetry.SelectToRetry(Program.GetRebootRetry(), agent.mPendingUpdates, agent.mUpdateHistory);
+            Program.DisarmRebootRetry();
+            if (retries.Count == 0)
+                return false;
+
+            string titles = string.Join(", ", retries.Select(update => update.Title));
+            AppLog.Line("Windows necesitaba reiniciar para activar su pila de servicio. Se vuelve a instalar: {0}", titles);
+            if (notifyIcon.Visible)
+            {
+                LastBaloon = DateTime.Now;
+                notifyIcon.ShowBalloonTip(int.MaxValue, "Reinstalando tras el reinicio", titles, ToolTipIcon.Info);
+            }
+            ShowResult(WuAgent.AgentOperation.InstallingUpdates, agent.DownloadUpdates(retries, true));
+            return true;
+        }
+
+        private void OfferReboot(string message, MessageBoxIcon icon)
+        {
+            // «No» por defecto: el aviso puede aparecer mientras se escribe en otra ventana.
+            if (MessageBox.Show(message + "\r\n\r\n¿Quieres reiniciar ahora? Guarda antes tu trabajo.", Program.mName,
+                MessageBoxButtons.YesNo, icon, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                RestartWindows();
+        }
+
+        private void RestartWindows()
+        {
+            if (agent.IsBusy() || packageOperationBusy || otaOperationBusy)
+            {
+                MessageBox.Show("Espera a que termine la operación en curso antes de reiniciar.", Program.mName,
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            // Sin /f: Windows avisa si otra aplicación tiene trabajo sin guardar.
+            if (!Program.DoExec(Program.PrepExec(Environment.SystemDirectory + @"\shutdown.exe /r /t 0")))
+                MessageBox.Show("No se pudo iniciar el reinicio. Reinicia desde el menú Inicio.", Program.mName,
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
         private void OnTimedEvent(Object source, EventArgs e)
         {
             agent.PollSearchCompletion();
+            CheckRebootState();
             bool updateNow = false;
             if (notifyIcon.Visible)
             { 
+                if (rebootPending && !agent.IsBusy() && LastBaloon < DateTime.Now.AddHours(-4))
+                {
+                    LastBaloon = DateTime.Now;
+                    notifyIcon.ShowBalloonTip(int.MaxValue, "Reinicio pendiente", "Reinicia Windows para terminar de instalar las actualizaciones.", ToolTipIcon.Warning);
+                }
+
                 int daysDue = GetAutoUpdateDue();
                 if (daysDue != 0 && !agent.IsBusy())
                 {
@@ -419,7 +493,7 @@ namespace wumgr
 
         private void WuMgr_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (notifyIcon.Visible && allowshowdisplay)
+            if (notifyIcon.Visible && allowshowdisplay && e.CloseReason != CloseReason.WindowsShutDown)
             {
                 e.Cancel = true;
                 allowshowdisplay = false;
@@ -739,7 +813,9 @@ namespace wumgr
             btnCancel.Visible = agent.IsBusy() || Program.TestArg("-preview-progress");
             progTotal.Visible = busy;
             lblStatus.Visible = true;
-            if (!busy && string.IsNullOrWhiteSpace(lblStatus.Text))
+            if (!busy && rebootPending)
+                lblStatus.Text = "Reinicio pendiente";
+            else if (!busy && string.IsNullOrWhiteSpace(lblStatus.Text))
                 lblStatus.Text = "Listo";
 
             bool isValid = agent.IsValid();
@@ -845,6 +921,19 @@ namespace wumgr
 
             if (!agent.IsActive() || agent.IsBusy())
                 return;
+
+            if (rebootPending || agent.IsRebootPending())
+            {
+                DialogResult choice = MessageBox.Show("Windows tiene un reinicio pendiente. Si instalas antes de reiniciar, algunas actualizaciones pueden fallar.\r\n\r\n" +
+                    "¿Quieres reiniciar ahora? Guarda antes tu trabajo.\r\n\r\n" +
+                    "Sí: reiniciar Windows.\r\nNo: instalar sin reiniciar.\r\nCancelar: volver sin hacer nada.", Program.mName,
+                    MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button3);
+                if (choice == DialogResult.Yes)
+                    RestartWindows();
+                if (choice != DialogResult.No)
+                    return;
+            }
+
             WuAgent.RetCodes ret = WuAgent.RetCodes.Undefined;
             if (chkManual.Checked)
                 ret = agent.DownloadUpdatesManually(GetUpdates(), true);
@@ -995,9 +1084,27 @@ namespace wumgr
 
         void OnFinished(object sender, WuAgent.FinishedArgs args)
         {
-            UpdateState();
+            if (args.RebootNeeded)
+            {
+                rebootPending = true;
+                LastBaloon = DateTime.Now; // ya se avisa con el cuadro de diálogo
+            }
             lblStatus.Text = "Listo";
+            UpdateState();
             toolTip.SetToolTip(lblStatus, "");
+
+            if (args.Op == WuAgent.AgentOperation.CheckingUpdates)
+            {
+                bool unattended = exitAfterRetrySearch && !allowshowdisplay;
+                exitAfterRetrySearch = false;
+                if (args.Ret == WuAgent.RetCodes.Success && IsRebootRetryDue() && RetryAfterReboot())
+                    return;
+                if (unattended) // la abrió la tarea del reinicio y no hay nada que reinstalar
+                {
+                    Application.Exit();
+                    return;
+                }
+            }
 
             ShowResult(args.Op, args.Ret, args.RebootNeeded);
         }
@@ -1024,12 +1131,14 @@ namespace wumgr
             {
                 if (ret == WuAgent.RetCodes.Success)
                 {
-                    MessageBox.Show(Translate.fmt("msg_inst_done", agent.dlPath), Program.mName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    OfferReboot(Translate.fmt("msg_inst_done"), MessageBoxIcon.Information);
                     return;
                 }
-                else if (ret == WuAgent.RetCodes.DownloadFailed)
+                else if (ret == WuAgent.RetCodes.InstallFailed)
                 {
-                    MessageBox.Show(Translate.fmt("msg_inst_err", agent.dlPath), Program.mName, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    if (!string.IsNullOrWhiteSpace(agent.LastInstallationErrorDetails))
+                        ShowDetailedInstallationError();
+                    OfferReboot(Translate.fmt("msg_inst_err"), MessageBoxIcon.Exclamation);
                     return;
                 }
             }

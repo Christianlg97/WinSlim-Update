@@ -52,6 +52,7 @@ namespace wumgr
         private CheckBox modernSettingsButton;
         private Button modernMaximizeButton;
         private ModernProgressBar modernProgress;
+        private Button modernRebootButton;
         private ModernUpdateList modernUpdateList;
         private readonly List<DarkComboBoxRenderer> modernComboRenderers = new List<DarkComboBoxRenderer>();
         private readonly Dictionary<Button, ActionButtonVisualStyle> actionButtonStyles =
@@ -165,6 +166,11 @@ namespace wumgr
                 lblStatus.Text = "Buscando actualizaciones...";
                 btnCancel.Visible = true;
                 SyncModernProgress(true);
+            }
+            if (Program.TestArg("-preview-reboot"))
+            {
+                rebootPending = true;
+                UpdateState();
             }
             if (Program.TestArg("-preview-history"))
                 PopulateHistoryPreview();
@@ -1194,6 +1200,18 @@ namespace wumgr
             btnCancel.Padding = Padding.Empty;
             btnCancel.TextImageRelation = TextImageRelation.Overlay;
 
+            // Comparte celda con Cancelar: uno solo se ve en reposo y el otro solo trabajando.
+            modernRebootButton = new Button();
+            StyleSecondaryActionButton(modernRebootButton, "Reiniciar", UiAccent);
+            modernRebootButton.Anchor = AnchorStyles.None;
+            modernRebootButton.Size = new Size(96, 32);
+            modernRebootButton.Margin = new Padding(2, 0, 8, 0);
+            modernRebootButton.Visible = false;
+            modernRebootButton.Click += delegate
+            {
+                OfferReboot("Windows necesita reiniciarse para terminar de instalar las actualizaciones.", MessageBoxIcon.Question);
+            };
+
             modernLogButton = new Button();
             StyleSecondaryActionButton(modernLogButton, "Ver actividad", UiText);
             ActionButtonVisualStyle logButtonStyle;
@@ -1220,6 +1238,7 @@ namespace wumgr
             status.Controls.Add(lblStatus, 0, 0);
             status.Controls.Add(modernProgress, 1, 0);
             status.Controls.Add(btnCancel, 2, 0);
+            status.Controls.Add(modernRebootButton, 2, 0);
             status.Controls.Add(lblSupport, 3, 0);
             status.Controls.Add(modernLogButton, 4, 0);
             surface.Controls.Add(status);
@@ -1231,6 +1250,7 @@ namespace wumgr
             if (modernProgress == null)
                 return;
             modernProgress.Visible = busy;
+            modernRebootButton.Visible = rebootPending && !busy;
             modernProgress.ProgressValue = progTotal.Value;
             modernProgress.IsMarquee = progTotal.Style == ProgressBarStyle.Marquee;
         }

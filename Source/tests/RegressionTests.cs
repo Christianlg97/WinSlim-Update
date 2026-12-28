@@ -15,7 +15,7 @@ using wumgr;
 class AppLog { public static void Line(string text, params object[] args) { } }
 namespace wumgr
 {
-    class MsUpdate { public string KB; public string Title; }
+    class MsUpdate { public string KB; public string Title; public string UUID = ""; public DateTime Date; public int HResult; }
     class WuAgent
     {
         public class ProgressArgs : EventArgs
@@ -117,6 +117,30 @@ class RegressionTests
     }
 
     [STAThread]
+    static void RebootRetryCase()
+    {
+        const int failed = unchecked((int)0x800F0823);
+        Func<string, int, int, MsUpdate> entry = (id, day, result) =>
+            new MsUpdate { UUID = id, Date = new DateTime(2026, 11, day), HResult = result };
+        var lcu = new MsUpdate { UUID = "lcu" };
+        var net = new MsUpdate { UUID = "net" };
+        var both = new List<MsUpdate> { lcu, net };
+        var none = new List<MsUpdate>();
+
+        Assert(string.Join(",", RebootRetry.SelectToArm(both, none)) == "lcu,net", "installed updates are armed for the reboot");
+        Assert(string.Join(",", RebootRetry.SelectToArm(both, new[] { entry("LCU", 1, failed), entry("LCU", 2, 0) })) == "net",
+            "an update that already failed with 0x800F0823 is never retried twice");
+
+        var armed = new[] { "lcu", "net" };
+        var history = new[] { entry("LCU", 2, failed), entry("lcu", 1, 0), entry("net", 2, 0) };
+        List<MsUpdate> retry = RebootRetry.SelectToRetry(armed, both, history);
+        Assert(retry.Count == 1 && retry[0] == lcu, "only the update rejected with 0x800F0823 is reinstalled");
+        Assert(RebootRetry.SelectToRetry(new[] { "net" }, both, history).Count == 0, "updates the user did not install are ignored");
+        Assert(RebootRetry.SelectToRetry(armed, new List<MsUpdate> { net }, history).Count == 0, "an update no longer pending is not reinstalled");
+        Assert(RebootRetry.SelectToRetry(armed, both, new[] { entry("lcu", 1, failed), entry("lcu", 2, unchecked((int)0x80070005)) }).Count == 0,
+            "a later failure with another code is not retried");
+    }
+
     static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--flood")
@@ -155,6 +179,7 @@ class RegressionTests
             Assert(code == 7, "large stdout and stderr drain without blocking and preserve exit code");
 
             ElevationPolicyCase();
+            RebootRetryCase();
 
             DownloadCase(directory, "Content-Length: 4\r\n", "data", true, "update.cab");
             DownloadCase(directory, "Content-Length: 4\r\nContent-Disposition: attachment; filename=\"other.cab\"; size=4\r\n", "next", true, "other.cab");

@@ -355,6 +355,8 @@ Cuando una instalación del sistema falla, se conserva:
 - Descripción conocida del código.
 - Resultado global y posibles instalaciones parciales.
 - Indicación de reinicio cuando Windows la comunica.
+- Botón **Reiniciar** y aviso de reinicio pendiente en la ventana y en la bandeja, y advertencia antes de instalar si ya hay un reinicio pendiente.
+- Reintento automático, una sola vez, de las actualizaciones que Windows descarta al reiniciar con `0x800F0823`. Una tarea programada temporal (`WinSlimUpdateAfterReboot`) abre la aplicación al iniciar sesión; se elimina al terminar la comprobación o a los 7 días.
 
 Entre los códigos reconocidos se incluyen errores del almacén de componentes, acceso denegado, archivos ausentes, actualización no aplicable, otra instalación en curso y reinicio pendiente.
 
