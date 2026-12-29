@@ -186,6 +186,43 @@ namespace wumgr
                 return key != null;
         }
 
+        // Enseña lo ya instalado que espera reinicio sin tener que buscar: consulta local, sin red.
+        public void LoadRebootPending()
+        {
+            if (!IsActive() || mIsValid)
+                return;
+            Task.Run(() =>
+            {
+                try
+                {
+                    // Sesión propia: la del agente pertenece al hilo de la interfaz y la bloquearía.
+                    IUpdateSearcher searcher = new UpdateSession().CreateUpdateSearcher();
+                    searcher.Online = false;
+                    // El criterio "RebootRequired = 1" no devuelve estas actualizaciones; se mira una a una.
+                    string query = "IsInstalled = 0 and IsHidden = 0" + (MiscFunc.IsWindows7OrLower ? "" : " and DeploymentAction=*");
+                    List<MsUpdate> waiting = searcher.Search(query).Updates.Cast<IUpdate>()
+                        .Where(update => ((IUpdate2)update).RebootRequired)
+                        .Select(update => new MsUpdate(update, MsUpdate.UpdateState.Pending)).ToList();
+                    PostSearchToUi(() => ShowRebootPending(waiting));
+                }
+                catch (Exception err)
+                {
+                    PostSearchToUi(() => AppLog.Line("No se pudo consultar qué actualizaciones esperan un reinicio: " + err.Message));
+                }
+            });
+        }
+
+        private void ShowRebootPending(List<MsUpdate> waiting)
+        {
+            // Una búsqueda terminada mientras tanto ya trae estos datos.
+            if (waiting.Count == 0 || mIsValid || mPendingUpdates.Count > 0)
+                return;
+            mPendingUpdates.AddRange(waiting);
+            // Sin OnUpdatesChanged: reescribiría updates.ini con una lista parcial.
+            if (UpdatesChaged != null)
+                UpdatesChaged(this, new UpdatesArgs(false));
+        }
+
         public bool LoadServices(bool cleanUp = false)
         {
             try

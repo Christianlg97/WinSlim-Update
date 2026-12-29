@@ -1166,12 +1166,13 @@ namespace wumgr
             status.Margin = Padding.Empty;
             status.Padding = Padding.Empty;
             status.BackColor = UiSurface;
-            status.ColumnCount = 5;
+            status.ColumnCount = 6;
             status.RowCount = 1;
             status.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220F));
             status.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             status.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112F));
             status.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132F));
+            status.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             status.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132F));
             status.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
@@ -1202,7 +1203,7 @@ namespace wumgr
             btnCancel.Padding = Padding.Empty;
             btnCancel.TextImageRelation = TextImageRelation.Overlay;
 
-            // Comparte celda con Cancelar: uno solo se ve en reposo y el otro solo trabajando.
+            // Columna AutoSize: no ocupa sitio mientras el botón está oculto.
             modernRebootButton = new Button();
             StyleSecondaryActionButton(modernRebootButton, "Reiniciar", UiAccent);
             modernRebootButton.Anchor = AnchorStyles.None;
@@ -1240,9 +1241,9 @@ namespace wumgr
             status.Controls.Add(lblStatus, 0, 0);
             status.Controls.Add(modernProgress, 1, 0);
             status.Controls.Add(btnCancel, 2, 0);
-            status.Controls.Add(modernRebootButton, 2, 0);
+            status.Controls.Add(modernRebootButton, 4, 0);
             status.Controls.Add(lblSupport, 3, 0);
-            status.Controls.Add(modernLogButton, 4, 0);
+            status.Controls.Add(modernLogButton, 5, 0);
             surface.Controls.Add(status);
             return surface;
         }
@@ -1252,6 +1253,10 @@ namespace wumgr
             if (modernProgress == null)
                 return;
             modernProgress.Visible = busy;
+            // En reposo el texto usa también las celdas del progreso, de Cancelar y del enlace de soporte si no se ve.
+            TableLayoutPanel status = (TableLayoutPanel)lblStatus.Parent;
+            status.SetColumnSpan(lblStatus, busy ? 1 : 3);
+            status.ColumnStyles[3].SizeType = busy ? SizeType.Absolute : SizeType.AutoSize;
             modernRebootButton.Visible = rebootPending && !busy;
             modernProgress.ProgressValue = progTotal.Value;
             modernProgress.IsMarquee = progTotal.Style == ProgressBarStyle.Marquee;

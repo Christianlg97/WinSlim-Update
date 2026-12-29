@@ -193,6 +193,18 @@ public static class SearchRegression
             IList chosen = (IList)windowType.GetMethod("GetUpdates").Invoke(window, null);
             if (chosen.Count != 1 || chosen[0] != available) throw new Exception("Update waiting for a restart can be installed again");
             Console.WriteLine("PASS: updates waiting for a restart are neither counted nor installed again");
+            foreach (bool searched in new[] { false, true })
+            {
+                object opening = FormatterServices.GetUninitializedObject(type);
+                IList shown = (IList)Activator.CreateInstance(offered.GetType());
+                IList found = (IList)Activator.CreateInstance(offered.GetType());
+                found.Add(waiting);
+                type.GetField("mPendingUpdates").SetValue(opening, shown);
+                type.GetField("mIsValid", Fields).SetValue(opening, searched);
+                type.GetMethod("ShowRebootPending", Fields).Invoke(opening, new object[] { found });
+                if (shown.Count != (searched ? 0 : 1)) throw new Exception("Restart list wrong; search finished before: " + searched);
+            }
+            Console.WriteLine("PASS: updates waiting for a restart show before searching and never replace a finished search");
             object failed = FormatterServices.GetUninitializedObject(type);
             FakeSearchJob failedJob = new FakeSearchJob();
             // Mark completed without delivering a callback for direct finalization.

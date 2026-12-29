@@ -106,7 +106,7 @@ La barra lateral divide la aplicación en cuatro grupos conceptuales.
 
 ### Actualizaciones de la base Windows
 
-- **Disponibles**: actualizaciones pendientes encontradas por Windows Update. Las ya instaladas que esperan un reinicio aparecen aparte, en **Pendientes de reinicio**, solo como información.
+- **Disponibles**: actualizaciones pendientes encontradas por Windows Update. Las ya instaladas que esperan un reinicio aparecen aparte, en **Pendientes de reinicio**, solo como información y sin necesidad de buscar.
 - **Instaladas**: elementos ya presentes en el equipo.
 - **Ocultas**: actualizaciones excluidas que pueden volver a mostrarse.
 - **Historial**: resultado de operaciones anteriores.

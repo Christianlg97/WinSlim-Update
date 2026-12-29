@@ -341,6 +341,8 @@ namespace wumgr
             {
                 rebootPending = true;
                 UpdateState();
+                if (!doUpdte) // la búsqueda ya pedida traerá la lista completa
+                    agent.LoadRebootPending();
             }
             if (!retrySearchStarted && IsRebootRetryDue())
                 retrySearchStarted = doUpdte = true;
@@ -821,7 +823,7 @@ namespace wumgr
             progTotal.Visible = busy;
             lblStatus.Visible = true;
             if (!busy && rebootPending)
-                lblStatus.Text = "Reinicio pendiente";
+                lblStatus.Text = "Hay un reinicio pendiente para completar algunas actualizaciones";
             else if (!busy && string.IsNullOrWhiteSpace(lblStatus.Text))
                 lblStatus.Text = "Listo";
 
