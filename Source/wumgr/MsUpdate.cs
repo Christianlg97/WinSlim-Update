@@ -40,6 +40,7 @@ namespace wumgr
                 Attributes |= update.IsMandatory ? (int)UpdateAttr.Mandatory : 0;
                 Attributes |= update.IsUninstallable ? (int)UpdateAttr.Uninstallable : 0;
                 Attributes |= update.AutoSelectOnWebSites ? (int)UpdateAttr.AutoSelect : 0;
+                Attributes |= ((IUpdate2)update).RebootRequired ? (int)UpdateAttr.RebootPending : 0;
 
                 if (update.InstallationBehavior.Impact == InstallationImpact.iiRequiresExclusiveHandling)
                     Attributes |= (int)UpdateAttr.Exclusive;
@@ -122,6 +123,12 @@ namespace wumgr
             return product.Length == 0 ? classification  : (product + "; " + classification);
         }
 
+        // Las acumulativas declaran miles de archivos y solo Windows sabe cuáles necesita el equipo; las demás, unos pocos.
+        public bool SupportsManualDownload { get { return Downloads.Count <= 20; } }
+
+        // Ya instalada: Windows la sigue ofreciendo hasta que se reinicia, pero no hay nada que instalar.
+        public bool IsRebootPending { get { return (Attributes & (int)UpdateAttr.RebootPending) != 0; } }
+
         public void Invalidate() { Entry = null; }
 
         public IUpdate GetUpdate()
@@ -168,7 +175,8 @@ namespace wumgr
             Uninstallable = 0x0020,
             Exclusive = 0x0040,
             Reboot = 0x0080,
-            AutoSelect = 0x0100
+            AutoSelect = 0x0100,
+            RebootPending = 0x0200
         }
         public int Attributes = 0;
         public int ResultCode = 0;

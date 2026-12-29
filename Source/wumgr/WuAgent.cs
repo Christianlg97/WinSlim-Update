@@ -35,6 +35,7 @@ namespace wumgr
 
         public List<MsUpdate> mUpdateHistory = new List<MsUpdate>();
         public List<MsUpdate> mPendingUpdates = new List<MsUpdate>();
+        public int AvailableCount { get { return mPendingUpdates.Count(update => !update.IsRebootPending); } }
         public List<MsUpdate> mInstalledUpdates = new List<MsUpdate>();
         public List<MsUpdate> mHiddenUpdates = new List<MsUpdate>();
 
@@ -1177,7 +1178,7 @@ namespace wumgr
                 mHiddenUpdates.Clear(); mHiddenUpdates.AddRange(hidden);
                 mIsValid = true;
 
-                AppLog.Line("Se encontraron {0} actualizaciones pendientes.", mPendingUpdates.Count);
+                AppLog.Line("Se encontraron {0} actualizaciones pendientes.", AvailableCount);
 
                 OnUpdatesChanged(true);
                 AppLog.Line("Preparación de resultados e interfaz: {0:F1} s.", processing.Elapsed.TotalSeconds);
@@ -1286,7 +1287,9 @@ namespace wumgr
                 }
 
                 anySuccess = true;
-                if (mCurOperation == AgentOperation.InstallingUpdates)
+                if (mCurOperation == AgentOperation.InstallingUpdates && itemResult.RebootRequired)
+                    Update.Attributes |= (int)MsUpdate.UpdateAttr.RebootPending;
+                else if (mCurOperation == AgentOperation.InstallingUpdates)
                 {
                     if (RemoveFrom(mPendingUpdates, Update))
                     {

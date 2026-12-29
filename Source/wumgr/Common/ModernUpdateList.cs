@@ -57,7 +57,7 @@ namespace wumgr
         private readonly List<ListViewItem> items = new List<ListViewItem>();
         private readonly List<LayoutEntry> layout = new List<LayoutEntry>();
         private readonly Dictionary<string, bool> collapsedGroups = new Dictionary<string, bool>();
-        private readonly int[] baseColumnWidths = { 270, 105, 82, 76, 70, 150 };
+        private readonly int[] baseColumnWidths = { 245, 105, 82, 76, 130, 150 };
         private readonly int[] minimumColumnWidths = { 150, 80, 70, 65, 60, 95 };
         private string[] headers = { "Actualización", "Categoría", "Artículo", "Fecha", "Tamaño", "Estado" };
         private Font regularFont;
@@ -474,16 +474,26 @@ namespace wumgr
             }
         }
 
+        private static bool IsRebootPending(ListViewItem item)
+        {
+            MsUpdate update = item.Tag as MsUpdate;
+            return update != null && update.IsRebootPending;
+        }
+
         private void DrawCell(Graphics graphics, ListViewItem item, int column, Rectangle bounds)
         {
             int leftPadding = 10;
+            bool rebootPending = IsRebootPending(item);
             if (column == 0 && showCheckBoxes)
             {
                 Rectangle check = new Rectangle(bounds.Left + 10, bounds.Top + (bounds.Height - 16) / 2, 16, 16);
-                DrawCheckBox(graphics, check, item.Checked);
+                if (rebootPending)
+                    DrawRestartMark(graphics, check);
+                else
+                    DrawCheckBox(graphics, check, item.Checked);
                 leftPadding = 38;
             }
-            Color cellText = column == 0 ? text : secondaryText;
+            Color cellText = rebootPending ? muted : column == 0 ? text : secondaryText;
             if (column == 5)
             {
                 string state = item.SubItems.Count > column ? item.SubItems[column].Text : string.Empty;
@@ -673,7 +683,7 @@ namespace wumgr
             }
 
             SetSelectedItem(entry.Item, true);
-            if (showCheckBoxes)
+            if (showCheckBoxes && !IsRebootPending(entry.Item))
             {
                 Rectangle check = GetCheckBoxBounds(entry);
                 check.Inflate(4, 4);
@@ -760,7 +770,7 @@ namespace wumgr
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Space && selectedItem != null && showCheckBoxes)
+            if (e.KeyCode == Keys.Space && selectedItem != null && showCheckBoxes && !IsRebootPending(selectedItem))
             {
                 selectedItem.Checked = !selectedItem.Checked;
                 EventHandler<ItemEventArgs> checkedHandler = ItemCheckedChanged;
@@ -896,6 +906,22 @@ namespace wumgr
                 Math.Max(0, contentHeight - ContentViewport.Height)));
             horizontalOffset = Math.Max(0, Math.Min(horizontalOffset,
                 Math.Max(0, contentWidth - ContentViewport.Width)));
+        }
+
+        private void DrawRestartMark(Graphics graphics, Rectangle bounds)
+        {
+            using (Pen pen = new Pen(accent, 1.5F))
+            {
+                pen.StartCap = pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                graphics.DrawArc(pen, bounds.Left + 2, bounds.Top + 2, 12, 12, 330, -300);
+                graphics.DrawLines(pen, new[]
+                {
+                    new Point(bounds.Left + 14, bounds.Top + 1),
+                    new Point(bounds.Left + 14, bounds.Top + 5),
+                    new Point(bounds.Left + 10, bounds.Top + 5)
+                });
+            }
         }
 
         private static void DrawCheckBox(Graphics graphics, Rectangle bounds, bool isChecked)

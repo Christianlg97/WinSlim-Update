@@ -6,6 +6,7 @@ using System.Threading;
 using System.Windows.Threading;
 using System.Windows.Forms;
 using System.Collections;
+using System.Collections.Generic;
 using System.ServiceProcess;
 using WUApiLib;
 
@@ -162,6 +163,36 @@ public static class SearchRegression
             if ((bool)type.GetMethod("IsBusy").Invoke(failingAgent, null)) throw new Exception("Invalid result left search busy");
             failingJob.CallbackReturned.Dispose();
             Console.WriteLine("PASS: invalid search results leave the agent idle");
+            Type updateType = type.Assembly.GetType("wumgr.MsUpdate");
+            foreach (int files in new[] { 0, 3, 4566 })
+            {
+                object update = Activator.CreateInstance(updateType);
+                IList downloads = (IList)updateType.GetField("Downloads").GetValue(update);
+                for (int i = 0; i < files; i++) downloads.Add("http://localhost/" + i);
+                if ((bool)updateType.GetProperty("SupportsManualDownload").GetValue(update) != (files < 100))
+                    throw new Exception("Wrong manual mode support for " + files + " files");
+            }
+            Console.WriteLine("PASS: manual mode rejects updates split into thousands of files");
+            object available = Activator.CreateInstance(updateType);
+            object waiting = Activator.CreateInstance(updateType);
+            updateType.GetField("Attributes").SetValue(waiting, (int)Enum.Parse(updateType.GetNestedType("UpdateAttr"), "RebootPending"));
+            object counting = FormatterServices.GetUninitializedObject(type);
+            IList offered = (IList)Activator.CreateInstance(type.GetField("mPendingUpdates").FieldType);
+            offered.Add(available);
+            offered.Add(waiting);
+            type.GetField("mPendingUpdates").SetValue(counting, offered);
+            if ((int)type.GetProperty("AvailableCount").GetValue(counting) != 1) throw new Exception("Update waiting for a restart counted as available");
+            Type windowType = type.Assembly.GetType("wumgr.WuMgr");
+            object window = FormatterServices.GetUninitializedObject(windowType);
+            GC.SuppressFinalize(window);
+            windowType.GetField("updateItems", Fields).SetValue(window, new List<ListViewItem>
+            {
+                new ListViewItem { Checked = true, Tag = available },
+                new ListViewItem { Checked = true, Tag = waiting }
+            });
+            IList chosen = (IList)windowType.GetMethod("GetUpdates").Invoke(window, null);
+            if (chosen.Count != 1 || chosen[0] != available) throw new Exception("Update waiting for a restart can be installed again");
+            Console.WriteLine("PASS: updates waiting for a restart are neither counted nor installed again");
             object failed = FormatterServices.GetUninitializedObject(type);
             FakeSearchJob failedJob = new FakeSearchJob();
             // Mark completed without delivering a callback for direct finalization.

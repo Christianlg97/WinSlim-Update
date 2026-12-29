@@ -1092,7 +1092,9 @@ namespace wumgr
         {
             if (modernUpdateToolsSurface == null || modernUpdatePageLayout == null)
                 return;
-            bool visible = CurrentList == UpdateLists.PendingUpdates && agent != null && agent.mPendingUpdates.Count > 0;
+            // Con un filtro activo se mantiene la barra: es la forma de quitarlo.
+            bool visible = CurrentList == UpdateLists.PendingUpdates && agent != null && agent.mPendingUpdates.Count > 0 &&
+                (agent.AvailableCount > 0 || !string.IsNullOrEmpty(modernCategoryFilter) || mSearchFilter != null);
             modernUpdateToolsSurface.Visible = visible;
             modernUpdatePageLayout.RowStyles[1].Height = visible
                 ? (modernSearchToolsVisible ? 136F : 102F)
@@ -2296,13 +2298,7 @@ namespace wumgr
 
         private int GetCheckedItemCount()
         {
-            int count = 0;
-            foreach (ListViewItem item in updateItems)
-            {
-                if (item.Checked)
-                    count++;
-            }
-            return count;
+            return GetUpdates().Count;
         }
 
         private void modernUpdateList_ItemCheckedChanged(object sender, ModernUpdateList.ItemEventArgs e)

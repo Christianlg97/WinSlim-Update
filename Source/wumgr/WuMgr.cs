@@ -426,12 +426,12 @@ namespace wumgr
                     }
                 }
 
-                if (agent.mPendingUpdates.Count > 0)
+                if (agent.AvailableCount > 0)
                 {
                     if (LastBaloon < DateTime.Now.AddHours(-4))
                     {
                         LastBaloon = DateTime.Now;
-                        notifyIcon.ShowBalloonTip(int.MaxValue, Translate.fmt("cap_new_upd"), Translate.fmt("msg_new_upd", Program.mName, agent.mPendingUpdates.Count), ToolTipIcon.Info);
+                        notifyIcon.ShowBalloonTip(int.MaxValue, Translate.fmt("cap_new_upd"), Translate.fmt("msg_new_upd", Program.mName, agent.AvailableCount), ToolTipIcon.Info);
                     }
                 }
             }
@@ -536,7 +536,7 @@ namespace wumgr
 
         void UpdateCounts()
         {
-            btnWinUpd.Text = Translate.fmt("lbl_fnd_upd", agent.mPendingUpdates.Count);
+            btnWinUpd.Text = Translate.fmt("lbl_fnd_upd", agent.AvailableCount);
             btnInstalled.Text = Translate.fmt("lbl_inst_upd", agent.mInstalledUpdates.Count);
             btnHidden.Text = Translate.fmt("lbl_block_upd", agent.mHiddenUpdates.Count);
             btnHistory.Text = Translate.fmt("lbl_old_upd", agent.mUpdateHistory.Count);
@@ -642,6 +642,12 @@ namespace wumgr
                         break;
 
                     default:
+                        if (Update.IsRebootPending)
+                        {
+                            State = "Reinicio pendiente";
+                            break;
+                        }
+
                         if ((Update.Attributes & (int)MsUpdate.UpdateAttr.Beta) != 0)
                             State = Translate.fmt("stat_beta" + " ");
 
@@ -690,7 +696,7 @@ namespace wumgr
                     displayCategory,
                     CurrentList == UpdateLists.UpdateHistory ? Update.ApplicationID : Update.KB,
                     Update.Date.ToString(CultureInfo.CurrentUICulture.DateTimeFormat.ShortDatePattern),
-                    FileOps.FormatSize(Update.Size),
+                    Update.Size > 0 ? "Hasta " + FileOps.FormatSize(Update.Size) : "", // Windows solo declara el máximo
                     State};
 
                 if (mSearchFilter != null)
@@ -738,7 +744,7 @@ namespace wumgr
 
                 if (useGroups)
                 {
-                    string groupName = string.IsNullOrWhiteSpace(displayCategory)
+                    string groupName = Update.IsRebootPending ? "Pendientes de reinicio" : string.IsNullOrWhiteSpace(displayCategory)
                         ? "Otros resultados"
                         : displayCategory;
                     ListViewGroup lvg;
@@ -763,8 +769,9 @@ namespace wumgr
             List<MsUpdate> updates = new List<MsUpdate>();
             foreach (ListViewItem item in updateItems)
             {
-                if (item.Checked)
-                    updates.Add((MsUpdate)item.Tag);
+                MsUpdate update = (MsUpdate)item.Tag;
+                if (item.Checked && !update.IsRebootPending)
+                    updates.Add(update);
             }
             return updates;
         }
@@ -893,6 +900,19 @@ namespace wumgr
             ShowResult(WuAgent.AgentOperation.CheckingUpdates, ret);
         }
 
+        private List<MsUpdate> GetManualUpdates()
+        {
+            List<MsUpdate> selected = GetUpdates();
+            List<MsUpdate> updates = selected.Where(update => update.SupportsManualDownload).ToList();
+            if (updates.Count < selected.Count)
+                MessageBox.Show("El modo manual no admite estas actualizaciones. Se componen de miles de archivos y Windows tiene que elegir los que necesita tu equipo:\r\n\r\n" +
+                    string.Join("\r\n", selected.Except(updates).Select(update => update.Title)) +
+                    "\r\n\r\nPara instalarlas, desactiva «Usar modo manual» en Configuración." +
+                    (updates.Count > 0 ? "\r\n\r\nSe continuará con las demás actualizaciones seleccionadas." : ""), Program.mName,
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return updates;
+        }
+
         private void btnDownload_Click(object sender, EventArgs e)
         {
             if (!chkManual.Checked && !MiscFunc.IsAdministrator())
@@ -905,7 +925,12 @@ namespace wumgr
                 return;
             WuAgent.RetCodes ret = WuAgent.RetCodes.Undefined;
             if (chkManual.Checked)
-                ret = agent.DownloadUpdatesManually(GetUpdates());
+            {
+                List<MsUpdate> updates = GetManualUpdates();
+                if (updates.Count == 0)
+                    return;
+                ret = agent.DownloadUpdatesManually(updates);
+            }
             else
                 ret = agent.DownloadUpdates(GetUpdates());
             ShowResult(WuAgent.AgentOperation.DownloadingUpdates, ret);
@@ -936,7 +961,12 @@ namespace wumgr
 
             WuAgent.RetCodes ret = WuAgent.RetCodes.Undefined;
             if (chkManual.Checked)
-                ret = agent.DownloadUpdatesManually(GetUpdates(), true);
+            {
+                List<MsUpdate> updates = GetManualUpdates();
+                if (updates.Count == 0)
+                    return;
+                ret = agent.DownloadUpdatesManually(updates, true);
+            }
             else
                 ret = agent.DownloadUpdates(GetUpdates(), true);
             ShowResult(WuAgent.AgentOperation.InstallingUpdates, ret);
